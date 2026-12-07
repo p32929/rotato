@@ -301,6 +301,9 @@ Old day directories are deleted at startup and hourly after that. `logs/` is git
 15. **Paste many keys at once** — the key boxes take several keys separated by spaces, commas or new lines; each is tested, the working ones are added, and the failed ones stay in the box
 16. **Test all** and **Copy .env** ask for the admin password again first; the server checks it before handing out the `.env` file
 17. Removed the keep-alive ping setting: it pinged the server from inside itself, so it couldn't keep a free host awake
+18. **Provider summary** — the top of the Providers tab counts providers with no access key, no default model, and fully set up; hover or tap a count to list them, and a name jumps to that provider
+19. The login password box is focused on load, after signing out and after the rate-limit countdown
+20. **Add access keys from the summary** — each provider in the "no access key" list has an Add key button, plus Add to all; it generates and saves a key, which locks that endpoint
 
 **Breaking Changes**:
 1. The old `400+` (above 400) and `400=+` (400 and above) status code forms are gone. Use `>400` and `>=400` instead

@@ -526,6 +526,10 @@
             border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
         }
         .menu.hidden { display: none; }
+        /* Provider summary chips: the list opens on hover/focus, or on tap (.open) */
+        .prov-stat .menu { display: none; left: 0; right: auto; top: 100%; }
+        .prov-stat:hover .menu, .prov-stat:focus-within .menu, .prov-stat.open .menu { display: block; }
+        .provider-card { scroll-margin-top: 8rem; }
         .menu-item {
             display: block; width: 100%; text-align: left; white-space: nowrap;
             padding: 0.4rem 0.6rem; border-radius: var(--radius-sm);
@@ -1123,6 +1127,7 @@
                     <div>
                         <h2 class="text-lg font-semibold text-foreground">Providers</h2>
                         <p id="providersSummary" class="text-muted-foreground text-xs mt-1">&nbsp;</p>
+                        <div id="providersStats" class="flex flex-wrap gap-2 mt-2"></div>
                     </div>
                     <div class="page-actions flex flex-wrap items-center gap-2">
                         <button
@@ -2407,6 +2412,7 @@
                     if (passwordInput) passwordInput.disabled = false;
                     if (loginButton) loginButton.disabled = false;
                     if (loginInputs) loginInputs.classList.remove('hidden');
+                    focusPassword();
                     if (rateLimitMessage) rateLimitMessage.classList.add('hidden');
                     if (errorDiv) errorDiv.classList.add('hidden');
                     return;
@@ -2447,6 +2453,7 @@
             document.getElementById('loginForm').classList.remove('hidden');
             document.getElementById('adminPanel').classList.add('hidden');
             document.getElementById('password').value = '';
+            focusPassword();
             const errorDiv = document.getElementById('loginError');
             if (message && errorDiv) {
                 errorDiv.textContent = message;
@@ -3107,7 +3114,44 @@
                         <button onclick="openAddProviderDialog()" class="btn btn-primary btn-md mt-4">Add provider</button>
                     </div>`;
             }
+            renderProviderStats(sortedProviders);
         }
+
+        // At-a-glance setup counts. Each chip lists its providers on hover/tap; a name jumps to its card.
+        function renderProviderStats(list) {
+            const el = document.getElementById('providersStats');
+            if (!el) return;
+            const groups = [
+                ['no access key', list.filter(p => !p.accessKey), 'text-destructive'],
+                ['no default model', list.filter(p => !p.defaultModel), 'text-destructive'],
+                ['complete', list.filter(p => p.accessKey && p.defaultModel), 'text-foreground'],
+            ].filter(([, ps]) => ps.length);
+            el.innerHTML = groups.map(([label, ps, color]) => `
+                <div class="prov-stat relative">
+                    <button type="button" class="btn btn-ghost btn-md" data-pk="${ps.length === 1 ? `${ps[0].apiType}_${ps[0].name}` : ''}">
+                        <span class="font-semibold ${color}">${ps.length}</span> ${label}
+                    </button>
+                    <div class="menu">${ps.map(p => {
+                        const name = `<button type="button" class="menu-item" data-pk="${p.apiType}_${p.name}">${p.name} <span class="text-muted-foreground">${p.apiType}</span></button>`;
+                        if (label !== 'no access key') return name;
+                        return `<div class="flex items-center gap-1">${name}<button type="button" class="btn btn-ghost btn-sm shrink-0" data-add="${p.apiType}_${p.name}">Add key</button></div>`;
+                    }).join('')}${label === 'no access key' && ps.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm w-full mt-1" data-add="all">Add to all ${ps.length}</button>` : ''}</div>
+                </div>`).join('');
+        }
+
+        document.addEventListener('click', (event) => {
+            const stat = event.target.closest('.prov-stat');
+            document.querySelectorAll('.prov-stat.open').forEach(s => { if (s !== stat) s.classList.remove('open'); });
+            if (!stat) return;
+            const btn = event.target.closest('button');
+            if (btn && btn.dataset.add) { addAccessKeys(btn.dataset.add); return; }
+            const pk = btn && btn.dataset.pk;
+            if (!pk) { if (btn) stat.classList.toggle('open'); return; }
+            stat.classList.remove('open');
+            stat.querySelectorAll(':focus').forEach(f => f.blur());
+            setProviderExpanded(pk, true);
+            document.getElementById(`provider-name-${pk.replace('_', '-')}`)?.closest('.provider-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
         
         // Removed legacy key rendering - now everything is managed as providers
         
@@ -3981,13 +4025,17 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
         }
 
         // ACCESS_KEY Management Functions
-        function generateAccessKey(apiType, providerName) {
-            // Generate a random access key
+        function randomAccessKey() {
             const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
             let key = '';
             for (let i = 0; i < 32; i++) {
                 key += chars.charAt(Math.floor(Math.random() * chars.length));
             }
+            return key;
+        }
+
+        function generateAccessKey(apiType, providerName) {
+            const key = randomAccessKey();
 
             const inputId = `accessKey_${apiType}_${providerName}`;
             const input = document.getElementById(inputId);
@@ -4087,6 +4135,37 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                 }
             } catch (error) {
                 showErrorToast(`Failed to save default model: ${error.message}`);
+            }
+        }
+
+        // Summary popover: give providers a fresh access key (same generator as the ↻ button) and save once
+        async function addAccessKeys(which) {
+            const pks = which === 'all'
+                ? [...document.querySelectorAll('.prov-stat [data-add]')].map(b => b.dataset.add).filter(k => k !== 'all')
+                : [which];
+            const added = {};
+            for (const pk of pks) {
+                const [apiType, name] = [pk.slice(0, pk.indexOf('_')), pk.slice(pk.indexOf('_') + 1)];
+                const v = `${apiType.toUpperCase()}_${name.toUpperCase()}_ACCESS_KEY`;
+                if (envVars[v]) continue;
+                added[v] = randomAccessKey();
+            }
+            const names = Object.keys(added);
+            if (!names.length) return;
+            try {
+                const response = await fetch('/admin/api/env', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...envVars, ...added })
+                });
+                if (!response.ok) { showErrorToast('Failed to save access keys'); return; }
+                Object.assign(envVars, added);
+                renderEnvVars();
+                showSuccessToast(names.length === 1
+                    ? 'Access key added. Apps calling that endpoint now need it.'
+                    : `Access keys added to ${names.length} providers. Apps calling those endpoints now need them.`, 6000);
+            } catch (error) {
+                showErrorToast(`Failed to save access keys: ${error.message}`);
             }
         }
 
@@ -7286,6 +7365,13 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                 console.log('Auth check failed, showing login form');
             }
             setLoading(document.getElementById('loginForm'), false);
+            focusPassword();
+        }
+
+        // The login input is only focusable once it's visible (not .is-loading / hidden / disabled)
+        function focusPassword() {
+            const input = document.getElementById('password');
+            if (input && !input.disabled && input.offsetParent) input.focus();
         }
 
         async function checkLoginRateLimit() {
