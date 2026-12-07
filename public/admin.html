@@ -3150,6 +3150,7 @@
                 ['no access key', list.filter(p => !p.accessKey), 'text-destructive'],
                 ['no default model', list.filter(p => !p.defaultModel), 'text-destructive'],
                 ['complete', list.filter(p => p.accessKey && p.defaultModel), 'text-foreground'],
+                ['no API key needed', list.filter(p => !p.keys.length), 'text-foreground'],
             ].filter(([, ps]) => ps.length);
             el.innerHTML = groups.map(([label, all, color]) => {
                 const ps = [...all.filter(p => !p.disabled), ...all.filter(p => p.disabled)];

@@ -306,6 +306,7 @@ Old day directories are deleted at startup and hourly after that. `logs/` is git
 20. **Add access keys from the summary** — each provider in the "no access key" list has an Add key button, plus Add to all; it generates and saves a key, which locks that endpoint
 21. **One base URL, one provider** — adding a provider (or changing its base URL) onto a URL another provider already uses is refused, naming that provider, so keys go in one place; the server enforces it too, without touching setups that already share a URL
 22. The provider summary counts only enabled providers; disabled ones stay in each list, marked off, and can still get an access key
+23. **Keyless providers in the summary** — a chip counts the providers that work without an API key; hover or tap it to list them
 
 **Breaking Changes**:
 1. The old `400+` (above 400) and `400=+` (400 and above) status code forms are gone. Use `>400` and `>=400` instead
