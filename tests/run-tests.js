@@ -45,6 +45,14 @@ assert.strictEqual(opts.path, '/v1beta/models?key=AIzaPLAIN');
 
 // Custom models URL: GET /models goes there instead; everything else is untouched
 const ProxyServer = require('../src/server');
+const dup = ProxyServer.newSharedUrlPair;
+const GROQ = 'https://api.groq.com/openai/v1';
+const base = { OPENAI_GROQ_API_KEYS: 'a', OPENAI_GROQ_BASE_URL: GROQ, OPENAI_OPENAI_API_KEYS: 'b' };
+assert.deepStrictEqual(dup(base, { ...base, OPENAI_G2_API_KEYS: 'c', OPENAI_G2_BASE_URL: 'https://API.groq.com/openai/v1/' }), ['g2', 'groq']); // slash and host case
+assert.deepStrictEqual(dup(base, { ...base, GEMINI_X_BASE_URL: 'https://api.openai.com/v1' }), ['openai', 'x']);                                    // keyless, type default
+assert.strictEqual(dup(base, { ...base, OPENAI_G2_API_KEYS: 'c', OPENAI_G2_BASE_URL: 'https://other.example/v1' }), null);
+const already = { ...base, OPENAI_OLD_API_KEYS: 'z', OPENAI_OLD_BASE_URL: GROQ };
+assert.strictEqual(dup(already, { ...already, OPENAI_OLD_API_KEYS: 'z,y' }), null);                                                                 // pre-existing duplicate left alone
 const up = ProxyServer.prototype.upstreamPath;
 const absModels = { modelsUrl: 'https://api.example.com/accounts/{accountId}/ai/models/search?per_page=1000' };
 assert.strictEqual(up('GET', '/models', absModels), absModels.modelsUrl);

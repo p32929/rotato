@@ -2596,6 +2596,30 @@
             });
         }
 
+        // One endpoint, one provider: the name of another provider already on this URL
+        // (an empty URL means the type's default), compared ignoring case and a trailing slash
+        function normalizeBaseUrl(u) {
+            try { const x = new URL(u); return x.protocol + '//' + x.host + x.pathname.replace(/\/$/, '') + x.search; }
+            catch { return u.trim().toLowerCase(); }
+        }
+        function baseUrlOwner(url, apiType, skipName) {
+            const want = normalizeBaseUrl(url || getDefaultProviderConfig(apiType).baseUrl);
+            const found = {};
+            for (const [k, v] of Object.entries(envVars)) {
+                const m = k.match(PROVIDER_VAR_RE);
+                if (!m || !v || !['API_KEYS', 'BASE_URL'].includes(m[3])) continue;
+                const p = found[m[2].toLowerCase()] ||= { type: m[1].toLowerCase() };
+                if (m[3] === 'BASE_URL') p.url = v.trim();
+            }
+            return Object.keys(found).find(n => {
+                const u = found[n].url || getDefaultProviderConfig(found[n].type)?.baseUrl;
+                return n !== skipName.toLowerCase() && u && normalizeBaseUrl(u) === want;
+            });
+        }
+        function baseUrlTakenMessage(owner) {
+            return `This base URL is already used by provider '${owner}'. Add your keys there instead.`;
+        }
+
         // This provider's own settings only - a plain prefix match on OPENAI_FOO_
         // would also catch provider "foo_bar"
         function providerVarKeys(apiType, providerName) {
@@ -3555,6 +3579,11 @@
                 showErrorToast(`Provider '${name}' already exists`);
                 return;
             }
+            const urlOwner = baseUrlOwner(baseUrl, apiType, name);
+            if (urlOwner) {
+                showErrorToast(baseUrlTakenMessage(urlOwner));
+                return;
+            }
             
             // Update envVars with tested keys only (a keyless provider has none)
             if (!keyless) envVars[keysVar] = testedKeys.join(',');
@@ -3625,7 +3654,7 @@
                     delete envVars[keysVar];
                     if (baseUrl) delete envVars[baseUrlVar];
                     delete envVars[modelsUrlVar];
-                    showErrorToast('Failed to save provider');
+                    showErrorToast((await response.json().catch(() => ({}))).error?.message || 'Failed to save provider');
                 }
             } catch (error) {
                 // Revert changes
@@ -4226,6 +4255,8 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
 
             const original = (input.getAttribute('data-original') || '').trim().replace(/\/$/, '');
             if (newBaseUrl === original) { showInfoToast('Base URL unchanged'); return; }
+            const urlOwner = baseUrlOwner(newBaseUrl, apiType, providerName);
+            if (urlOwner) { showErrorToast(baseUrlTakenMessage(urlOwner)); return; }
 
             // Pick a random ENABLED key for this provider (disabled keys are ~-prefixed).
             const keysVar = `${apiType.toUpperCase()}_${providerName.toUpperCase()}_API_KEYS`;
@@ -4278,7 +4309,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                     else showWarningToast(`Base URL saved. Now add ${newNames.map(placeholderLabel).join(' and ')} to each key - click the red tags below.`);
                     renderEnvVars();
                 } else {
-                    showErrorToast('Base URL verified but failed to save.');
+                    showErrorToast((await saveResp.json().catch(() => ({}))).error?.message || 'Base URL verified but failed to save.');
                 }
             } catch (err) {
                 showErrorToast(`Failed to update base URL: ${err.message}`);

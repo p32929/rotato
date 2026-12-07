@@ -42,6 +42,36 @@ function upstreamErrorText(body) {
   }
 }
 
+// Provider -> normalized base URL (a missing one means the type's default), for
+// every openai/gemini provider in an env. Spelling differences don't make a new URL.
+const DEFAULT_BASE_URLS = { openai: 'https://api.openai.com/v1', gemini: 'https://generativelanguage.googleapis.com/v1' };
+function normalizeBaseUrl(u) {
+  try { const x = new URL(u); return x.protocol + '//' + x.host + x.pathname.replace(/\/$/, '') + x.search; }
+  catch { return u.trim().toLowerCase(); }
+}
+function sharedUrlPairs(env) {
+  const found = {};
+  for (const [k, v] of Object.entries(env)) {
+    const m = k.match(/^([^_]+)(?:_(.+?))?_(API_KEYS|BASE_URL)$/);
+    if (!m || !v) continue;
+    const p = found[(m[2] || m[1]).toLowerCase()] ||= { type: m[1].toLowerCase(), named: !!m[2] };
+    if (m[3] === 'BASE_URL') p.url = v.trim(); else p.keys = true;
+  }
+  const urls = {};
+  for (const [n, p] of Object.entries(found)) {
+    const u = p.url || DEFAULT_BASE_URLS[p.type];
+    if (u && (p.keys || (p.named && p.url))) urls[n] = normalizeBaseUrl(u); // keyless ones exist by URL alone
+  }
+  const names = Object.keys(urls).sort(), pairs = [];
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) if (urls[names[i]] === urls[names[j]]) pairs.push([names[i], names[j]]);
+  return pairs;
+}
+// First pair of providers sharing a URL in `next` that wasn't already sharing in `prev`
+function newSharedUrlPair(prev, next) {
+  const old = new Set(sharedUrlPairs(prev).map(String));
+  return sharedUrlPairs(next).find((p) => !old.has(String(p))) || null;
+}
+
 class ProxyServer {
   constructor(config, geminiClient = null, openaiClient = null) {
     this.config = config;
@@ -1088,6 +1118,12 @@ class ProxyServer {
         if (['_API_KEYS', '_BASE_URL'].some((s) => key.replace(/_(DISABLED|PROXY)$/, s) in finalEnvVars)) {
           finalEnvVars[key] = value;
         }
+      }
+
+      const dup = newSharedUrlPair(currentEnvVars, finalEnvVars);
+      if (dup) {
+        this.sendError(res, 400, `Providers '${dup[0]}' and '${dup[1]}' would share one base URL. Add the keys to one provider instead.`);
+        return;
       }
 
       this.writeEnvFile(finalEnvVars);
@@ -2393,3 +2429,4 @@ ProxyServer.SESSION_MS = 24 * 60 * 60 * 1000; // matches the cookie's lifetime
 
 module.exports = ProxyServer;
 module.exports.requestModel = requestModel;
+module.exports.newSharedUrlPair = newSharedUrlPair;
