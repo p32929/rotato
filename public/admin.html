@@ -3131,7 +3131,11 @@
                     <button type="button" class="btn btn-ghost btn-md" data-pk="${ps.length === 1 ? `${ps[0].apiType}_${ps[0].name}` : ''}">
                         <span class="font-semibold ${color}">${ps.length}</span> ${label}
                     </button>
-                    <div class="menu">${ps.map(p => `<button type="button" class="menu-item" data-pk="${p.apiType}_${p.name}">${p.name} <span class="text-muted-foreground">${p.apiType}</span></button>`).join('')}</div>
+                    <div class="menu">${ps.map(p => {
+                        const name = `<button type="button" class="menu-item" data-pk="${p.apiType}_${p.name}">${p.name} <span class="text-muted-foreground">${p.apiType}</span></button>`;
+                        if (label !== 'no access key') return name;
+                        return `<div class="flex items-center gap-1">${name}<button type="button" class="btn btn-ghost btn-sm shrink-0" data-add="${p.apiType}_${p.name}">Add key</button></div>`;
+                    }).join('')}${label === 'no access key' && ps.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm w-full mt-1" data-add="all">Add to all ${ps.length}</button>` : ''}</div>
                 </div>`).join('');
         }
 
@@ -3140,6 +3144,7 @@
             document.querySelectorAll('.prov-stat.open').forEach(s => { if (s !== stat) s.classList.remove('open'); });
             if (!stat) return;
             const btn = event.target.closest('button');
+            if (btn && btn.dataset.add) { addAccessKeys(btn.dataset.add); return; }
             const pk = btn && btn.dataset.pk;
             if (!pk) { if (btn) stat.classList.toggle('open'); return; }
             stat.classList.remove('open');
@@ -4020,13 +4025,17 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
         }
 
         // ACCESS_KEY Management Functions
-        function generateAccessKey(apiType, providerName) {
-            // Generate a random access key
+        function randomAccessKey() {
             const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
             let key = '';
             for (let i = 0; i < 32; i++) {
                 key += chars.charAt(Math.floor(Math.random() * chars.length));
             }
+            return key;
+        }
+
+        function generateAccessKey(apiType, providerName) {
+            const key = randomAccessKey();
 
             const inputId = `accessKey_${apiType}_${providerName}`;
             const input = document.getElementById(inputId);
@@ -4126,6 +4135,37 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                 }
             } catch (error) {
                 showErrorToast(`Failed to save default model: ${error.message}`);
+            }
+        }
+
+        // Summary popover: give providers a fresh access key (same generator as the ↻ button) and save once
+        async function addAccessKeys(which) {
+            const pks = which === 'all'
+                ? [...document.querySelectorAll('.prov-stat [data-add]')].map(b => b.dataset.add).filter(k => k !== 'all')
+                : [which];
+            const added = {};
+            for (const pk of pks) {
+                const [apiType, name] = [pk.slice(0, pk.indexOf('_')), pk.slice(pk.indexOf('_') + 1)];
+                const v = `${apiType.toUpperCase()}_${name.toUpperCase()}_ACCESS_KEY`;
+                if (envVars[v]) continue;
+                added[v] = randomAccessKey();
+            }
+            const names = Object.keys(added);
+            if (!names.length) return;
+            try {
+                const response = await fetch('/admin/api/env', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...envVars, ...added })
+                });
+                if (!response.ok) { showErrorToast('Failed to save access keys'); return; }
+                Object.assign(envVars, added);
+                renderEnvVars();
+                showSuccessToast(names.length === 1
+                    ? 'Access key added. Apps calling that endpoint now need it.'
+                    : `Access keys added to ${names.length} providers. Apps calling those endpoints now need them.`, 6000);
+            } catch (error) {
+                showErrorToast(`Failed to save access keys: ${error.message}`);
             }
         }
 
