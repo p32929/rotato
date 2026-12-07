@@ -3492,6 +3492,18 @@
                 return;
             }
 
+            // Before testing any key, so a taken name or URL fails at once
+            // Names are unique across API types - the server routes by /name/ alone
+            if (providerNameTaken(name)) {
+                showErrorToast(`Provider '${name}' already exists`);
+                return;
+            }
+            const urlOwner = baseUrlOwner(baseUrl, apiType, name);
+            if (urlOwner) {
+                showErrorToast(baseUrlTakenMessage(urlOwner));
+                return;
+            }
+
             // Check for duplicates against existing keys in this provider
             const existingKeysVar = `${apiType.toUpperCase()}_${name.toUpperCase()}_API_KEYS`;
             if (envVars[existingKeysVar]) {
@@ -3574,16 +3586,6 @@
             const baseUrlVar = `${apiType.toUpperCase()}_${name.toUpperCase()}_BASE_URL`;
             const modelsUrlVar = `${apiType.toUpperCase()}_${name.toUpperCase()}_MODELS_URL`;
             
-            // Names are unique across API types - the server routes by /name/ alone
-            if (providerNameTaken(name)) {
-                showErrorToast(`Provider '${name}' already exists`);
-                return;
-            }
-            const urlOwner = baseUrlOwner(baseUrl, apiType, name);
-            if (urlOwner) {
-                showErrorToast(baseUrlTakenMessage(urlOwner));
-                return;
-            }
             
             // Update envVars with tested keys only (a keyless provider has none)
             if (!keyless) envVars[keysVar] = testedKeys.join(',');
