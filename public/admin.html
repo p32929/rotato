@@ -3142,6 +3142,7 @@
         }
 
         // At-a-glance setup counts. Each chip lists its providers on hover/tap; a name jumps to its card.
+        // Disabled providers aren't counted, but stay in the list (after the enabled ones) so they can still be fixed.
         function renderProviderStats(list) {
             const el = document.getElementById('providersStats');
             if (!el) return;
@@ -3150,17 +3151,22 @@
                 ['no default model', list.filter(p => !p.defaultModel), 'text-destructive'],
                 ['complete', list.filter(p => p.accessKey && p.defaultModel), 'text-foreground'],
             ].filter(([, ps]) => ps.length);
-            el.innerHTML = groups.map(([label, ps, color]) => `
+            el.innerHTML = groups.map(([label, all, color]) => {
+                const ps = [...all.filter(p => !p.disabled), ...all.filter(p => p.disabled)];
+                const on = all.length - all.filter(p => p.disabled).length;
+                const off = all.length - on;
+                return `
                 <div class="prov-stat relative">
                     <button type="button" class="btn btn-ghost btn-md" data-pk="${ps.length === 1 ? `${ps[0].apiType}_${ps[0].name}` : ''}">
-                        <span class="font-semibold ${color}">${ps.length}</span> ${label}
+                        <span class="font-semibold ${on ? color : 'text-muted-foreground'}">${on}</span> ${label}${off ? ` <span class="text-muted-foreground text-xs">+${off} off</span>` : ''}
                     </button>
                     <div class="menu">${ps.map(p => {
-                        const name = `<button type="button" class="menu-item" data-pk="${p.apiType}_${p.name}">${p.name} <span class="text-muted-foreground">${p.apiType}</span></button>`;
+                        const name = `<button type="button" class="menu-item${p.disabled ? ' opacity-60' : ''}" data-pk="${p.apiType}_${p.name}">${p.name} <span class="text-muted-foreground">${p.apiType}${p.disabled ? ' · off' : ''}</span></button>`;
                         if (label !== 'no access key') return name;
-                        return `<div class="flex items-center gap-1">${name}<button type="button" class="btn btn-ghost btn-sm shrink-0" data-add="${p.apiType}_${p.name}">Add key</button></div>`;
-                    }).join('')}${label === 'no access key' && ps.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm w-full mt-1" data-add="all">Add to all ${ps.length}</button>` : ''}</div>
-                </div>`).join('');
+                        return `<div class="flex items-center gap-1">${name}<button type="button" class="btn btn-ghost btn-sm shrink-0" data-add="${p.apiType}_${p.name}"${p.disabled ? ' data-off' : ''}>Add key</button></div>`;
+                    }).join('')}${label === 'no access key' && on > 1 ? `<button type="button" class="btn btn-ghost btn-sm w-full mt-1" data-add="all">Add to all ${on}</button>` : ''}</div>
+                </div>`;
+            }).join('');
         }
 
         document.addEventListener('click', (event) => {
@@ -4172,7 +4178,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
         // Summary popover: give providers a fresh access key (same generator as the ↻ button) and save once
         async function addAccessKeys(which) {
             const pks = which === 'all'
-                ? [...document.querySelectorAll('.prov-stat [data-add]')].map(b => b.dataset.add).filter(k => k !== 'all')
+                ? [...document.querySelectorAll('.prov-stat [data-add]:not([data-off])')].map(b => b.dataset.add).filter(k => k !== 'all')
                 : [which];
             const added = {};
             for (const pk of pks) {
