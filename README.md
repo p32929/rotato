@@ -308,6 +308,7 @@ Old day directories are deleted at startup and hourly after that. `logs/` is git
 22. The provider summary counts only enabled providers; disabled ones stay in each list, marked off, and can still get an access key
 23. **Keyless providers in the summary** — a chip counts the providers that work without an API key; hover or tap it to list them
 24. **New providers use the proxy** — while the proxy is in use, a newly added provider is proxied too, instead of starting with it off
+25. **Unknown provider is a 404** — a request to a name that isn't a provider returns 404 `NOT_FOUND` and lists the enabled providers; malformed paths still get the 400
 
 **Breaking Changes**:
 1. The old `400+` (above 400) and `400=+` (400 and above) status code forms are gone. Use `>400` and `>=400` instead

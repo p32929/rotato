@@ -282,15 +282,16 @@ class ProxyServer {
       const routeInfo = this.parseRoute(req.url);
       
       if (!routeInfo) {
+        const unrouted = this.unroutedError(req.url);
         console.log(`[REQ-${requestId}] Invalid path: ${req.url}`);
-        console.log(`[REQ-${requestId}] Response: 400 Bad Request - Invalid API path`);
+        console.log(`[REQ-${requestId}] Response: ${unrouted.code} - ${unrouted.message}`);
         
         if (isApiCall) {
           const responseTime = Date.now() - startTime;
-          this.logApiRequest(requestId, req.method, req.url, 'unknown', 400, responseTime, 'Invalid API path', clientIp, null, null, model);
+          this.logApiRequest(requestId, req.method, req.url, 'unknown', unrouted.code, responseTime, unrouted.message, clientIp, null, null, model);
         }
         
-        this.sendError(res, 400, 'Invalid API path. Use /{provider}/* format');
+        this.sendError(res, unrouted.code, unrouted.message);
         return;
       }
 
@@ -560,6 +561,23 @@ class ProxyServer {
     return null;
   }
 
+  // The error for a URL parseRoute didn't match: a first segment that isn't a provider is a 404, anything else 400
+  unroutedError(url) {
+    let name;
+    try {
+      name = new URL(url, 'http://localhost').pathname.split('/').filter(part => part.length > 0)[0];
+    } catch (e) {
+      name = undefined; // e.g. "//[" - malformed, not a provider name
+    }
+    if (!name) return { code: 400, message: 'Invalid API path. Use /{provider}/* format' };
+
+    const enabled = [...this.config.getProviders().entries()].filter(([, p]) => !p.disabled).map(([n]) => n);
+    return {
+      code: 404,
+      message: `Provider '${name.toLowerCase()}' does not exist. Available providers: ${enabled.join(', ') || 'none'}`
+    };
+  }
+
 
   /**
    * A provider can list its models somewhere other than {base}/models. Its
@@ -722,7 +740,7 @@ class ProxyServer {
       error: {
         code: statusCode,
         message: message,
-        status: statusCode === 400 ? 'INVALID_ARGUMENT' : 'INTERNAL'
+        status: statusCode === 400 ? 'INVALID_ARGUMENT' : statusCode === 404 ? 'NOT_FOUND' : 'INTERNAL'
       }
     };
 

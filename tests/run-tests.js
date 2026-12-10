@@ -179,6 +179,15 @@ assert.strictEqual(cfg.providers.get('gemini').apiType, 'gemini');
 // A malformed URL is not a route and must not throw (it used to crash the process)
 assert.strictEqual(ProxyServer.prototype.parseRoute.call({ config: { getProvider: () => null } }, '//['), null);
 
+// An unknown provider name is a 404 listing the enabled providers; malformed or empty paths stay 400
+{
+  const fake = { config: { getProviders: () => new Map([['groq', { disabled: false }], ['off', { disabled: true }]]) } };
+  const unrouted = (url) => ProxyServer.prototype.unroutedError.call(fake, url);
+  assert.deepStrictEqual(unrouted('//['), { code: 400, message: 'Invalid API path. Use /{provider}/* format' });
+  assert.deepStrictEqual(unrouted('/'), { code: 400, message: 'Invalid API path. Use /{provider}/* format' });
+  assert.deepStrictEqual(unrouted('/inferway/chat/completions'), { code: 404, message: "Provider 'inferway' does not exist. Available providers: groq" });
+}
+
 // A provider added while the proxy is in use is proxied too
 {
   const { proxyNewProviders } = ProxyServer;
