@@ -11,7 +11,7 @@ const ProxyPool = require('./proxyPool');
 const { version: APP_VERSION } = require('../package.json');
 const ProxyChecker = require('./proxyChecker');
 const proxyCache = require('./proxyCache');
-const { resolveKey } = require('./keyValues');
+const { resolveKey, maskKey } = require('./keyValues');
 const { parseStatusCodes, describeStatusCodes } = require('./statusCodes');
 
 // A provider's own settings: {TYPE}_{NAME}_{SUFFIX}, or legacy {TYPE}_{SUFFIX}
@@ -1219,14 +1219,16 @@ class ProxyServer {
         return;
       }
       const { apiType } = parsed;
+      // Logged like a real request: the provider's name, the masked key, the proxy
+      const logAs = { provider: String(parsed.providerName || apiType).toLowerCase(), key: maskKey(apiKey), proxy: via ? via.maskedUrl : null };
 
 
       if (apiType === 'gemini') {
         // Test Gemini API key with custom base URL if provided
-        testResult = await this.testGeminiKey(apiKey, baseUrl, parsed.quiet, via);
+        testResult = await this.testGeminiKey(apiKey, baseUrl, parsed.quiet, via, logAs);
       } else if (apiType === 'openai') {
         // Test OpenAI API key with custom base URL if provided
-        testResult = await this.testOpenaiKey(apiKey, baseUrl, parsed.quiet, via);
+        testResult = await this.testOpenaiKey(apiKey, baseUrl, parsed.quiet, via, logAs);
       }
       if (via) testResult.proxy = via.maskedUrl;
       
@@ -1321,7 +1323,7 @@ class ProxyServer {
   }
 
   // quiet: a bulk "Test all" run - don't fill the request log with key checks
-  async testGeminiKey(apiKey, baseUrl = null, quiet = false, via = null) {
+  async testGeminiKey(apiKey, baseUrl = null, quiet = false, via = null, logAs = {}) {
     const fetch = (url, opts) => this.testFetch(url, opts, via);
     const testId = Math.random().toString(36).substring(2, 11);
     const testBaseUrl = baseUrl || 'https://generativelanguage.googleapis.com/v1';
@@ -1360,7 +1362,7 @@ class ProxyServer {
       
       // Log with structured format
       const error = !testResponse.ok ? `API test failed: ${testResponse.status} ${upstreamErrorText(responseText) || testResponse.statusText}` : null;
-      if (!quiet) this.logApiRequest(testId, 'GET', testPath, 'gemini', testResponse.status, responseTime, error, 'admin-test');
+      if (!quiet) this.logApiRequest(testId, 'GET', testPath, logAs.provider || 'gemini', testResponse.status, responseTime, error, 'admin-test', { keyUsed: logAs.key || null, failedKeys: [] }, logAs.proxy);
       
       console.log(`[TEST-${testId}] GET ${testPath} (Gemini) → ${testResponse.status} ${testResponse.statusText} | ${contentType} ${responseText.length}b`);
       
@@ -1372,13 +1374,13 @@ class ProxyServer {
       const responseTime = Date.now() - startTime;
       
       console.log(`[TEST-${testId}] GET ${testPath} (Gemini) → ERROR: ${error.message}`);
-      if (!quiet) this.logApiRequest(testId, 'GET', testPath, 'gemini', null, responseTime, error.message, 'admin-test');
+      if (!quiet) this.logApiRequest(testId, 'GET', testPath, logAs.provider || 'gemini', null, responseTime, error.message, 'admin-test', { keyUsed: logAs.key || null, failedKeys: [] }, logAs.proxy);
       
       return { success: false, error: error.message };
     }
   }
   
-  async testOpenaiKey(apiKey, baseUrl = null, quiet = false, via = null) {
+  async testOpenaiKey(apiKey, baseUrl = null, quiet = false, via = null, logAs = {}) {
     const fetch = (url, opts) => this.testFetch(url, opts, via);
     const testId = Math.random().toString(36).substring(2, 11);
     const testBaseUrl = baseUrl || 'https://api.openai.com/v1';
@@ -1387,13 +1389,8 @@ class ProxyServer {
     // Construct the full URL - just append /models to the base URL
     const fullUrl = `${testBaseUrl.endsWith('/') ? testBaseUrl.slice(0, -1) : testBaseUrl}/models`;
     
-    // Determine display path for logging
+    // Logged as the path after /<provider>/, like a real request
     let testPath = '/models';
-    if (testBaseUrl.includes('/openai/v1')) {
-      testPath = '/openai/v1/models';
-    } else if (testBaseUrl.includes('/v1')) {
-      testPath = '/v1/models';
-    }
     
     try {
       let testResponse = await fetch(fullUrl, {
@@ -1433,7 +1430,7 @@ class ProxyServer {
       
       // Log with structured format
       const error = !keyAccepted ? `API test failed: ${testResponse.status} ${upstreamErrorText(responseText) || testResponse.statusText}` : null;
-      if (!quiet) this.logApiRequest(testId, 'GET', testPath, 'openai', testResponse.status, responseTime, error, 'admin-test');
+      if (!quiet) this.logApiRequest(testId, 'GET', testPath, logAs.provider || 'openai', testResponse.status, responseTime, error, 'admin-test', { keyUsed: logAs.key || null, failedKeys: [] }, logAs.proxy);
       
       console.log(`[TEST-${testId}] GET ${testPath} (OpenAI) → ${testResponse.status} ${testResponse.statusText} | ${contentType} ${responseText.length}b`);
       
@@ -1445,7 +1442,7 @@ class ProxyServer {
       const responseTime = Date.now() - startTime;
       
       console.log(`[TEST-${testId}] GET ${testPath} (OpenAI) → ERROR: ${error.message}`);
-      if (!quiet) this.logApiRequest(testId, 'GET', testPath, 'openai', null, responseTime, error.message, 'admin-test');
+      if (!quiet) this.logApiRequest(testId, 'GET', testPath, logAs.provider || 'openai', null, responseTime, error.message, 'admin-test', { keyUsed: logAs.key || null, failedKeys: [] }, logAs.proxy);
       
       return { success: false, error: error.message };
     }

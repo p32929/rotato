@@ -3560,7 +3560,8 @@
                         body: JSON.stringify({ 
                             apiType: apiType, 
                             apiKey: apiKey,
-                            baseUrl: baseUrl 
+                            baseUrl: baseUrl,
+                            providerName: name
                         })
                     });
                     
@@ -4612,7 +4613,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                 const res = await fetch('/admin/api/test', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ apiType, apiKey: rawKey, baseUrl, quiet, viaProxy }),
+                    body: JSON.stringify({ apiType, apiKey: rawKey, baseUrl, quiet, viaProxy, providerName }),
                     background: quiet
                 });
                 const data = await res.json();
@@ -5365,6 +5366,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                 keyUsed: log.keyUsed || null,
                 failedKeys: Array.isArray(log.failedKeys) ? log.failedKeys : [],
                 proxyUsed: log.proxyUsed || null,
+                keyTest: log.clientIp === 'admin-test',
                 _raw: false
             };
         }
@@ -5575,7 +5577,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
             return `<tr ${rowClick}>
                 <td class="whitespace-nowrap text-muted-foreground tabular-nums" title="${escapeHtml(rt.title)}">${escapeHtml(rt.text)}</td>
                 <td class="log-request">${requestCell}${errorRow}</td>
-                <td class="whitespace-nowrap">${providerPill(log.provider)}</td>
+                <td class="whitespace-nowrap">${providerPill(log.provider)}${log.keyTest ? ' <span class="text-xs text-muted-foreground" title="A key check run from this panel, not a request from your app">key test</span>' : ''}</td>
                 <td class="log-model">${log.model ? `<span class="font-mono" title="${escapeHtml(log.model)}">${escapeHtml(log.model)}</span>` : '<span class="text-muted-foreground">—</span>'}</td>
                 <td class="whitespace-nowrap">${statusBadge(log.status)}</td>
                 <td class="whitespace-nowrap text-right">${latencyCell(log.responseTime)}</td>
