@@ -179,6 +179,21 @@ assert.strictEqual(cfg.providers.get('gemini').apiType, 'gemini');
 // A malformed URL is not a route and must not throw (it used to crash the process)
 assert.strictEqual(ProxyServer.prototype.parseRoute.call({ config: { getProvider: () => null } }, '//['), null);
 
+// A provider added while the proxy is in use is proxied too
+{
+  const { proxyNewProviders } = ProxyServer;
+  const prev = { OPENAI_A_API_KEYS: 'k', OPENAI_A_PROXY: 'true' };
+  const add = (extra, on = true) => { const next = { ...prev, ...extra }; proxyNewProviders(prev, next, on); return next; };
+  assert.strictEqual(add({ OPENAI_B_API_KEYS: 'k' }).OPENAI_B_PROXY, 'true');
+  assert.strictEqual(add({ OPENAI_FREE_BASE_URL: 'https://x.test/v1' }).OPENAI_FREE_PROXY, 'true');   // keyless too
+  assert.ok(!('OPENAI_B_PROXY' in add({ OPENAI_B_API_KEYS: 'k' }, false)));                          // proxy not in use
+  assert.ok(!('OPENAI_B_PROXY' in add({ OPENAI_B_API_KEYS: 'k', OPENAI_A_API_KEYS: undefined })));   // rename
+  const plain = { OPENAI_C_API_KEYS: 'k' };
+  const renamed = { OPENAI_D_API_KEYS: 'k' };
+  proxyNewProviders(plain, renamed, true);
+  assert.ok(!('OPENAI_D_PROXY' in renamed));                                                         // rename keeps it off
+}
+
 // Password re-check (Test all, Copy .env): wrong is 403 (401 would sign the panel out), 5 misses lock it
 {
   const srv = { loginAttempts: new Map(), getAdminPassword: () => 'pw', loginState: ProxyServer.prototype.loginState };

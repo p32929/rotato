@@ -72,6 +72,26 @@ function newSharedUrlPair(prev, next) {
   return sharedUrlPairs(next).find((p) => !old.has(String(p))) || null;
 }
 
+// "TYPE_NAME" prefixes of the named providers in an env (keyless ones exist by base URL alone)
+function providerPrefixes(env) {
+  const out = new Set();
+  for (const [k, v] of Object.entries(env)) {
+    const m = v && k.match(/^([^_]+_.+?)_(API_KEYS|BASE_URL)$/);
+    if (m) out.add(m[1].toUpperCase());
+  }
+  return out;
+}
+// While the proxy is in use, a provider added in this save is proxied too, unless
+// the save says otherwise. A save that also removes one is a rename: left alone.
+function proxyNewProviders(prev, next, proxyOn) {
+  if (!proxyOn) return [];
+  const before = providerPrefixes(prev), after = providerPrefixes(next);
+  if ([...before].some((p) => !after.has(p))) return [];
+  const added = [...after].filter((p) => !before.has(p) && !(`${p}_PROXY` in next));
+  for (const p of added) next[`${p}_PROXY`] = 'true';
+  return added;
+}
+
 class ProxyServer {
   constructor(config, geminiClient = null, openaiClient = null) {
     this.config = config;
@@ -1119,6 +1139,8 @@ class ProxyServer {
           finalEnvVars[key] = value;
         }
       }
+
+      proxyNewProviders(currentEnvVars, finalEnvVars, this.config.proxyEnabled);
 
       const dup = newSharedUrlPair(currentEnvVars, finalEnvVars);
       if (dup) {
@@ -2430,3 +2452,4 @@ ProxyServer.SESSION_MS = 24 * 60 * 60 * 1000; // matches the cookie's lifetime
 module.exports = ProxyServer;
 module.exports.requestModel = requestModel;
 module.exports.newSharedUrlPair = newSharedUrlPair;
+module.exports.proxyNewProviders = proxyNewProviders;
