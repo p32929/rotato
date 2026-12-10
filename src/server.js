@@ -1182,10 +1182,30 @@ class ProxyServer {
       const parsed = JSON.parse(body);
       let testResult = { success: false, error: 'Unknown API type' };
 
+      // Through the proxy or direct: the panel's explicit choice (viaProxy true/false),
+      // otherwise the way real traffic for this provider will go - its own proxy
+      // setting, or for a provider being added, whether the proxy is in use
+      // (it gets proxied on save, see proxyNewProviders).
+      let viaProxy = parsed.viaProxy;
+      if (typeof viaProxy !== 'boolean') {
+        const existing = parsed.providerName && this.config.getProvider(String(parsed.providerName).toLowerCase());
+        viaProxy = !!this.config.proxyEnabled && (existing ? !!existing.proxy : true);
+      }
+      // Picked exactly as a request would pick one
+      let via = null;
+      if (viaProxy) {
+        via = this.config.getProxyManager().pick();
+        if (!via) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: 'No working proxy right now - add proxy URLs or turn on auto-fetch and wait for the list' }));
+          return;
+        }
+      }
+
       // A provider added without keys: it only goes in if its models list answers without one
       if (parsed.keyless) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(await this.testKeyless(parsed.apiType, parsed.baseUrl, parsed.modelsUrl)));
+        res.end(JSON.stringify(await this.testKeyless(parsed.apiType, parsed.baseUrl, parsed.modelsUrl, via)));
         return;
       }
 
@@ -1200,17 +1220,6 @@ class ProxyServer {
       }
       const { apiType } = parsed;
 
-      // viaProxy: send the check the way real traffic goes - through a proxy
-      // picked exactly as a request would pick one
-      let via = null;
-      if (parsed.viaProxy) {
-        via = this.config.getProxyManager().pick();
-        if (!via) {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ success: false, error: 'No working proxy right now - add proxy URLs or turn on auto-fetch and wait for the list' }));
-          return;
-        }
-      }
 
       if (apiType === 'gemini') {
         // Test Gemini API key with custom base URL if provided
@@ -1233,7 +1242,7 @@ class ProxyServer {
    * models URL, if it has one) with no auth at all. Only a 2xx JSON answer
    * counts - a website's 200 HTML page is not an API.
    */
-  testKeyless(apiType, baseUrl, modelsUrl = '') {
+  testKeyless(apiType, baseUrl, modelsUrl = '', via = null) {
     if (apiType !== 'openai' && apiType !== 'gemini') return Promise.resolve({ success: false, error: 'Unknown API type' });
     let options;
     try {
@@ -1248,11 +1257,12 @@ class ProxyServer {
     }
     const where = `https://${options.hostname}${options.path}`;
     return new Promise((resolve) => {
-      const req = https.request({ ...options, timeout: 15000 }, (r) => {
+      const req = https.request({ ...options, timeout: 15000, ...(via ? { agent: via.agent } : {}) }, (r) => {
         const chunks = [];
         r.on('data', (c) => chunks.push(c));
         r.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
+          if (via) this.config.getProxyManager()[r.statusCode === 403 || r.statusCode === 407 ? 'reportFailure' : 'reportSuccess'](via.url);
           console.log(`[TEST-KEYLESS] GET ${where} → ${r.statusCode} ${text.length}b`);
           if (r.statusCode < 200 || r.statusCode >= 300) {
             return resolve({ success: false, error: `${where} answered ${r.statusCode} without a key${upstreamErrorText(text) ? `: ${upstreamErrorText(text)}` : ''}` });
@@ -1264,7 +1274,10 @@ class ProxyServer {
         });
       });
       req.on('timeout', () => req.destroy(new Error('no answer within 15s')));
-      req.on('error', (err) => resolve({ success: false, error: `${where}: ${err.message}` }));
+      req.on('error', (err) => {
+        if (via) this.config.getProxyManager().reportFailure(via.url);
+        resolve({ success: false, error: `${where}${via ? ` via proxy ${via.maskedUrl}` : ''}: ${err.message}` });
+      });
       req.end();
     });
   }

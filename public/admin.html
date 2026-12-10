@@ -3776,14 +3776,15 @@
         }
 
         // Test one key or a pasted list, then one toast for the lot. Resolves to [{ key, ok, error }].
-        async function testKeyList(apiType, baseUrl, keys, readyNote) {
+        // providerName: an existing provider, so the test goes the way its traffic does (proxy or not)
+        async function testKeyList(apiType, baseUrl, keys, readyNote, providerName) {
             showInfoToast(keys.length === 1 ? `Testing API key ${maskKeyForDisplay(keys[0])}...` : `Testing ${keys.length} keys...`);
             const results = await Promise.all(keys.map(async (key) => {
                 try {
                     const result = await (await fetch('/admin/api/test', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ apiType, apiKey: key, baseUrl })
+                        body: JSON.stringify({ apiType, apiKey: key, baseUrl, providerName })
                     })).json();
                     return { key, ok: !!result.success, error: result.error || 'Unknown error' };
                 } catch (error) {
@@ -4294,7 +4295,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                     const testResp = await fetch('/admin/api/test', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ apiType, apiKey: testKey, baseUrl: newBaseUrl || null })
+                        body: JSON.stringify({ apiType, apiKey: testKey, baseUrl: newBaseUrl || null, providerName })
                     });
                     const testResult = await testResp.json();
                     if (!testResult.success) {
@@ -5132,7 +5133,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
             }
 
             const baseUrl = envVars[`${apiType.toUpperCase()}_${providerName.toUpperCase()}_BASE_URL`] || '';
-            const results = await testKeyList(apiType, baseUrl, newKeys);
+            const results = await testKeyList(apiType, baseUrl, newKeys, undefined, providerName);
             const valid = results.filter(r => r.ok).map(r => r.key);
             const invalid = results.filter(r => !r.ok);
             const failNote = invalid.map(r => `${maskKeyForDisplay(r.key)}: ${r.error}`).join('; ');
@@ -5199,7 +5200,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
                 const testResult = await (await fetch('/admin/api/test', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ apiType, apiKey: newKey, baseUrl })
+                    body: JSON.stringify({ apiType, apiKey: newKey, baseUrl, providerName })
                 })).json();
                 if (!testResult.success) {
                     showErrorToast(`❌ Not saved - the key failed with these values: ${testResult.error || 'Unknown error'}`);
@@ -5238,7 +5239,7 @@ ${googApiKeyHeader}  -H "Content-Type: application/json" \\
             if (!keys.every(k => hasAllKeyValues(k, ...providerUrls(apiType, providerName)))) return;
 
             const baseUrl = envVars[`${apiType.toUpperCase()}_${providerName.toUpperCase()}_BASE_URL`] || null;
-            await testKeyList(apiType, baseUrl, keys, `Ready to add to provider '${providerName}'.`);
+            await testKeyList(apiType, baseUrl, keys, `Ready to add to provider '${providerName}'.`, providerName);
         }
 
         // Removed legacy key functions - everything is now managed as providers
