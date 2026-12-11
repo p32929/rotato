@@ -311,6 +311,7 @@ Old day directories are deleted at startup and hourly after that. `logs/` is git
 25. **Unknown provider is a 404** — a request to a name that isn't a provider returns 404 `NOT_FOUND` and lists the enabled providers; malformed paths still get the 400
 26. **Key tests go the way traffic goes** — adding a provider, adding or pasting keys, editing a key and changing a base URL test through the proxy whenever that provider's traffic would use it (for a new provider: whenever the proxy is in use)
 27. Key tests in the request log show the provider's name (not `openai`/`gemini`), the masked key and the proxy, are tagged **key test**, and log the path as `/<provider>/models`, so View → copy cURL no longer gives `/PROVIDER/...`
+28. The Add provider dialog has a **Use proxy** switch (starts as your current proxy setting, disabled when no proxy source is configured): it decides whether the keys are tested through the proxy or direct, and whether the provider is saved proxied (`_PROXY=true`) or not (`_PROXY=false`)
 
 **Breaking Changes**:
 1. The old `400+` (above 400) and `400=+` (400 and above) status code forms are gone. Use `>400` and `>=400` instead

@@ -1760,6 +1760,16 @@
                     </button>
                     <p class="field-hint">More keys means more rotation room when one gets rate-limited. Leave it empty for a provider that needs no key — it's added only if its models list answers without one.</p>
                 </div>
+                <div id="newProviderProxyRow" class="flex items-center justify-between gap-3">
+                    <div>
+                        <label class="field-label" for="newProviderProxy">Use proxy</label>
+                        <p class="field-hint">Keys are tested, and the provider's traffic goes, through the proxy. Starts as your current proxy setting.</p>
+                    </div>
+                    <label class="toggle-switch flex-shrink-0" title="Use the proxy for this provider">
+                        <input type="checkbox" id="newProviderProxy">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
                 <div id="newProviderPreview" class="p-3 bg-muted/40 border border-border rounded-md text-xs text-muted-foreground">
                     <span id="previewText">Will create the default OpenAI provider</span>
                 </div>
@@ -3523,13 +3533,14 @@
                 }
             }
 
+            const viaProxy = document.getElementById('newProviderProxy').checked;
             if (keyless) {
                 showInfoToast('No API key given - checking whether its models list works without one...');
                 try {
                     const response = await fetch('/admin/api/test', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ apiType, baseUrl, modelsUrl, keyless: true })
+                        body: JSON.stringify({ apiType, baseUrl, modelsUrl, keyless: true, viaProxy })
                     });
                     const result = await response.json();
                     if (!result.success) {
@@ -3561,7 +3572,8 @@
                             apiType: apiType, 
                             apiKey: apiKey,
                             baseUrl: baseUrl,
-                            providerName: name
+                            providerName: name,
+                            viaProxy
                         })
                     });
                     
@@ -3601,6 +3613,8 @@
                 envVars[baseUrlVar] = baseUrl;
             }
             if (modelsUrl) envVars[modelsUrlVar] = modelsUrl;
+            const proxyVar = `${apiType.toUpperCase()}_${name.toUpperCase()}_PROXY`;
+            envVars[proxyVar] = viaProxy ? 'true' : 'false';
             
             try {
                 const response = await fetch('/admin/api/env', {
@@ -3664,6 +3678,7 @@
                     delete envVars[keysVar];
                     if (baseUrl) delete envVars[baseUrlVar];
                     delete envVars[modelsUrlVar];
+                    delete envVars[proxyVar];
                     showErrorToast((await response.json().catch(() => ({}))).error?.message || 'Failed to save provider');
                 }
             } catch (error) {
@@ -3671,13 +3686,26 @@
                 delete envVars[keysVar];
                 if (baseUrl) delete envVars[baseUrlVar];
                 delete envVars[modelsUrlVar];
+                delete envVars[proxyVar];
                 showErrorToast(`Failed to save provider: ${error.message}`);
             }
         }
         
         let newProviderKeyIndex = 1;
 
+        // Default = the proxy's current state; no proxy source at all means nothing to turn on
+        async function syncNewProviderProxy() {
+            const box = document.getElementById('newProviderProxy');
+            const hasSource = !!(envVars.PROXY_URLS || '').trim() || (envVars.PROXY_AUTO_FETCH || '').trim().toLowerCase() === 'true';
+            let on = false;
+            try { on = hasSource && !!(await (await fetch('/admin/api/status', { background: true })).json()).proxyEnabled; } catch (e) { /* stay off */ }
+            box.checked = on;
+            box.disabled = !hasSource;
+            document.getElementById('newProviderProxyRow').title = hasSource ? '' : 'Add proxy URLs or turn on auto-fetch in the Proxy tab first';
+        }
+
         function openAddProviderDialog() {
+            syncNewProviderProxy();
             document.getElementById('addProviderDialog').classList.remove('hidden');
             updateProviderPreview();
             syncNewProviderValueInputs();
@@ -3773,19 +3801,19 @@
                 return;
             }
             if (!keys.every(k => hasAllKeyValues(k, baseUrl, document.getElementById('newProviderModelsUrl').value.trim()))) return;
-            await testKeyList(apiType, baseUrl, keys, 'Ready to save.');
+            await testKeyList(apiType, baseUrl, keys, 'Ready to save.', undefined, document.getElementById('newProviderProxy').checked);
         }
 
         // Test one key or a pasted list, then one toast for the lot. Resolves to [{ key, ok, error }].
         // providerName: an existing provider, so the test goes the way its traffic does (proxy or not)
-        async function testKeyList(apiType, baseUrl, keys, readyNote, providerName) {
+        async function testKeyList(apiType, baseUrl, keys, readyNote, providerName, viaProxy) {
             showInfoToast(keys.length === 1 ? `Testing API key ${maskKeyForDisplay(keys[0])}...` : `Testing ${keys.length} keys...`);
             const results = await Promise.all(keys.map(async (key) => {
                 try {
                     const result = await (await fetch('/admin/api/test', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ apiType, apiKey: key, baseUrl, providerName })
+                        body: JSON.stringify({ apiType, apiKey: key, baseUrl, providerName, viaProxy })
                     })).json();
                     return { key, ok: !!result.success, error: result.error || 'Unknown error' };
                 } catch (error) {

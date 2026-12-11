@@ -2121,7 +2121,7 @@ class ProxyServer {
           // Only persist these flags for a provider that exists (keys, or a keyless
           // provider's base URL) - an orphaned flag would render as a ghost provider.
           if (p.disabled === 'true' && (p.keys || p.baseUrl)) envContent += `${p.apiType}_${p.providerName}_DISABLED=true\n`;
-          if (p.proxy === 'true' && (p.keys || p.baseUrl)) envContent += `${p.apiType}_${p.providerName}_PROXY=true\n`;
+          if ((p.proxy === 'true' || p.proxy === 'false') && (p.keys || p.baseUrl)) envContent += `${p.apiType}_${p.providerName}_PROXY=${p.proxy}\n`;
           envContent += '\n';
         }
       }
